@@ -21,7 +21,7 @@ Frontline turns your pi coding sessions into a light RPG. Code to earn XP and Co
 ## 📦 Install
 
 ```bash
-# From npm (requires pi 0.74+)
+# From npm (requires pi 1.3+)
 pi install npm:@pi-gacha/pi-gacha
 
 # Or direct from GitHub
