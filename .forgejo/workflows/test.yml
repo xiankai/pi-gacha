@@ -1,0 +1,68 @@
+name: tests
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [master]
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REPO_URL: https://forgejo.tailscale.bespectacledcyborg.com/${{ github.repository }}.git
+  TESTED_REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+
+jobs:
+  game:
+    runs-on: ubuntu-latest
+    container:
+      image: buildpack-deps:trixie
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        shell: sh
+        run: |
+          set -eu
+          git init --quiet /tmp/repo
+          git -C /tmp/repo -c http.extraHeader="Authorization: token ${RUN_TOKEN}" fetch --quiet --depth 1 "$REPO_URL" "$TESTED_REF"
+          git -C /tmp/repo -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+          git -C /tmp/repo submodule update --init --depth 1
+        env:
+          RUN_TOKEN: ${{ github.token }}
+      - name: Install the Node.js and pnpm of .tool-versions
+        shell: sh
+        working-directory: /tmp/repo
+        run: |
+          set -eu
+          node=$(awk '$1 == "nodejs" { print $2 }' .tool-versions)
+          pnpm=$(awk '$1 == "pnpm" { print $2 }' .tool-versions)
+          curl -fsSL "https://nodejs.org/dist/v${node}/node-v${node}-linux-x64.tar.xz" -o /tmp/node.tar.xz
+          tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components 1
+          npm install --global --no-audit --no-fund "pnpm@${pnpm}"
+          test "$(node --version)" = "v${node}"
+          test "$(pnpm --version)" = "${pnpm}"
+      - name: Build the vendored pi
+        shell: sh
+        working-directory: /tmp/repo/vendor/pi
+        run: |
+          set -eu
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Install
+        shell: sh
+        working-directory: /tmp/repo
+        run: pnpm install --frozen-lockfile
+      - name: Tests
+        shell: sh
+        working-directory: /tmp/repo
+        run: pnpm test
+      - name: Types
+        shell: sh
+        working-directory: /tmp/repo
+        run: pnpm typecheck
+      - name: The game starts
+        shell: sh
+        working-directory: /tmp/repo
+        run: ./bin/pi-gacha --version
